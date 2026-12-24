@@ -1650,6 +1650,22 @@ static NvBool nv_pci_is_surprise_removed(struct pci_dev *pci_dev)
            (vendor == 0xFFFF);
 }
 
+/*
+ * An internal GPU that fell off the bus is gone just like an unplugged
+ * eGPU: its clients cannot be waited for (they may be blocked on it).
+ * Take the eGPU hot-unplug path, which removes the device with clients
+ * still active and frees it on their last close.
+ */
+static void nv_pci_check_surprise_removal(struct pci_dev *pci_dev, nv_state_t *nv)
+{
+    if (nv->is_external_gpu || !nv_pci_is_surprise_removed(pci_dev))
+        return;
+
+    NV_DEV_PRINTF(NV_DBG_ERRORS, nv,
+                  "GPU fell off the bus; removing it as a hot-unplugged GPU\n");
+    nv->is_external_gpu = NV_TRUE;
+}
+
 static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_use)
 {
     nv_linux_state_t *nvl = NULL;
@@ -1678,18 +1694,7 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
 
     nv = NV_STATE_PTR(nvl);
 
-    /*
-     * An internal GPU that fell off the bus is gone just like an unplugged
-     * eGPU: its clients cannot be waited for (they may be blocked on it).
-     * Take the eGPU hot-unplug path, which removes the device with clients
-     * still active and frees it on their last close.
-     */
-    if (!nv->is_external_gpu && nv_pci_is_surprise_removed(pci_dev))
-    {
-        NV_DEV_PRINTF(NV_DBG_ERRORS, nv,
-                      "GPU fell off the bus; removing it as a hot-unplugged GPU\n");
-        nv->is_external_gpu = NV_TRUE;
-    }
+    nv_pci_check_surprise_removal(pci_dev, nv);
 
 #if NV_IS_EXPORT_SYMBOL_GPL_iommu_dev_disable_feature
 #if defined(CONFIG_IOMMU_SVA) && \
@@ -1764,9 +1769,11 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
 
         /*
          * We can't return from this function without corrupting state, so we wait for
-         * the usage count to go to zero.
+         * the usage count to go to zero. Firmware can announce the removal
+         * before it cuts the GPU's power, so also stop waiting if the GPU
+         * falls off the bus in the meantime.
          */
-        while (atomic64_read(&nvl->usage_count) != 0)
+        while ((atomic64_read(&nvl->usage_count) != 0) && !(nv->is_external_gpu))
         {
             /*
              * While waiting, release the locks so that other threads can make
@@ -1792,6 +1799,8 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
             }
             nv = NV_STATE_PTR(nvl);
             down(&nvl->ldata_lock);
+
+            nv_pci_check_surprise_removal(pci_dev, nv);
         }
 
         nv_printf(NV_DBG_ERRORS,
