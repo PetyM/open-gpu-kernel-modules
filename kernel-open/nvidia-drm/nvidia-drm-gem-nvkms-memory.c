@@ -64,7 +64,7 @@ static void __nv_drm_gem_nvkms_memory_free(struct nv_drm_gem_object *nv_gem)
     }
 
     /* Decrement GC6 blocker if it's still held */
-    if (nv_nvkms_memory->was_mmapped) {
+    if (nv_nvkms_memory->was_mmapped && nv_dev->pDevice != NULL) {
         nvKms->gc6BlockerRefCntDec(nv_dev->pDevice);
     }
 
@@ -97,7 +97,8 @@ static int __nv_drm_gem_nvkms_mmap(struct nv_drm_gem_object *nv_gem,
          */
         mutex_lock(&nv_nvkms_memory->map_lock);
         if (!nv_nvkms_memory->was_mmapped) {
-            if (!nvKms->gc6BlockerRefCntInc(nv_gem->nv_dev->pDevice)) {
+            if (nv_gem->nv_dev->pDevice == NULL ||
+                !nvKms->gc6BlockerRefCntInc(nv_gem->nv_dev->pDevice)) {
                 mutex_unlock(&nv_nvkms_memory->map_lock);
                 return -ENOMEM;
             }
@@ -307,7 +308,8 @@ static void *__nv_drm_gem_nvkms_prime_vmap(
          * keep the GPU awake while the kernel is using the mapping.
          */
         if (nvKms->isVidmem(nv_gem->pMemory) &&
-            !nvKms->gc6BlockerRefCntInc(nv_gem->nv_dev->pDevice)) {
+            (nv_gem->nv_dev->pDevice == NULL ||
+             !nvKms->gc6BlockerRefCntInc(nv_gem->nv_dev->pDevice))) {
             return ERR_PTR(-ENOMEM);
         }
 
@@ -341,6 +343,7 @@ static void __nv_drm_gem_nvkms_prime_vunmap(
     }
 
     if (nv_nvkms_memory->physically_mapped &&
+        nv_gem->nv_dev->pDevice != NULL &&
         nvKms->isVidmem(nv_gem->pMemory)) {
         /*
          * Decrement the GC6 blocker refcount now that the mapping is no longer

@@ -25,6 +25,8 @@
 
 #include "nvidia-drm-conftest.h" /* NV_DRM_AVAILABLE */
 
+#include <linux/rwsem.h>
+
 #if defined(NV_DRM_AVAILABLE)
 
 #if defined(NV_DRM_DRMP_H_PRESENT)
@@ -120,6 +122,13 @@ struct nv_drm_device {
     struct drm_device *dev;
 
     struct NvKmsKapiDevice *pDevice;
+
+    /*
+     * GEM objects can outlive the GPU, for example if another driver imported
+     * their dma-buf. Held for reading while one is freed, and for writing while
+     * pDevice is cleared, so that pDevice isn't freed in the middle of that.
+     */
+    struct rw_semaphore pDevice_rwsem;
 
     /*
      * Lock to protect drm-subsystem and fields of this structure
