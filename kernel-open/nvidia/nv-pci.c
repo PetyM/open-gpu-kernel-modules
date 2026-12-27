@@ -1723,6 +1723,17 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
      */
     nv_linux_stop_open_q(nvl);
 
+    if (nv_kmem_cache_alloc_stack(&sp) != 0)
+    {
+        return;
+    }
+
+    /*
+     * Let RM notice a lost GPU before nvidia-modeset frees its objects.
+     * Otherwise RM waits for the missing hardware to time out on each one.
+     */
+    rm_check_for_gpu_surprise_removal(sp, nv);
+
     nvidia_modeset_remove(nv->gpu_id);
 
     LOCK_NV_LINUX_DEVICES();
@@ -1732,13 +1743,7 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
     {
         up(&nvl->ldata_lock);
         UNLOCK_NV_LINUX_DEVICES();
-        return;
-    }
-
-    if (nv_kmem_cache_alloc_stack(&sp) != 0)
-    {
-        up(&nvl->ldata_lock);
-        UNLOCK_NV_LINUX_DEVICES();
+        nv_kmem_cache_free_stack(sp);
         return;
     }
 
