@@ -6807,6 +6807,20 @@ const NVEvoApiHandlesRec *nvGetSurfaceHandlesFromOpenDevConst(
     return &pOpenDev->surfaceHandles;
 }
 
+static NvBool DevEvoHasGpu(const NVDevEvoRec *pDevEvo, NvU32 gpuId)
+{
+    NvU32 sd;
+
+    for (sd = 0; sd < pDevEvo->numSubDevices; sd++) {
+        if ((pDevEvo->pSubDevices[sd] != NULL) &&
+            (pDevEvo->pSubDevices[sd]->gpuId == gpuId)) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
 static int suspendCounter = 0;
 
 /*
@@ -6826,14 +6840,36 @@ void nvKmsGpuRemoved(NvU32 gpuId)
     NVDevEvoPtr pDevEvo;
 
     FOR_ALL_EVO_DEVS(pDevEvo) {
-        NvU32 sd;
+        if (!DevEvoHasGpu(pDevEvo, gpuId)) {
+            continue;
+        }
 
-        for (sd = 0; sd < pDevEvo->numSubDevices; sd++) {
-            if ((pDevEvo->pSubDevices[sd] != NULL) &&
-                (pDevEvo->pSubDevices[sd]->gpuId == gpuId)) {
-                nvEvoProbeGpuLost(pDevEvo);
-                break;
-            }
+        if (pDevEvo->displayHandle == 0) {
+            /*
+             * nvKmsSuspend() freed the core channel, so there is no GET to
+             * probe. The GPU won't be there for nvKmsResume() either way.
+             */
+            nvEvoMarkGpuLost(pDevEvo);
+        } else {
+            nvEvoProbeGpuLost(pDevEvo);
+        }
+    }
+}
+
+/*!
+ * Called from the PCI remove path, once nvidia-drm has released the GPU. Free
+ * what the remaining clients hold on the GPU while RM still has it mapped.
+ * If this were left to nvKmsClose() or nvKmsResume(), they could access
+ * surfaces whose CPU mappings RM has already torn down. Don't check gpuLost:
+ * firmware can announce the removal before the GPU falls off the bus.
+ */
+void nvKmsRevokeRemovedGpu(NvU32 gpuId)
+{
+    NVDevEvoPtr pDevEvo, pDevEvo_tmp;
+
+    FOR_ALL_EVO_DEVS_SAFE(pDevEvo, pDevEvo_tmp) {
+        if (DevEvoHasGpu(pDevEvo, gpuId)) {
+            nvRevokeDevice(pDevEvo);
         }
     }
 }

@@ -983,11 +983,11 @@ static void nvkms_remove(NvU32 gpuId)
 
     nvKmsKapiRemove(gpuId);
 
-    nvkms_end_removal();
+    down(&nvkms_lock);
+    nvKmsRevokeRemovedGpu(gpuId);
+    up(&nvkms_lock);
 
-    // Eventually, this function should also terminate all NVKMS clients and
-    // free the NVDevEvoRec. Until that is implemented, all NVKMS clients must
-    // be closed before a device is removed.
+    nvkms_end_removal();
 }
 
 static void nvkms_probe(const nv_gpu_info_t *gpu_info)

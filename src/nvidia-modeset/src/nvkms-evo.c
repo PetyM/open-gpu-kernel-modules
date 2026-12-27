@@ -5165,6 +5165,10 @@ NvBool nvAllocCoreChannelEvo(NVDevEvoPtr pDevEvo)
         return TRUE;
     }
 
+    if (pDevEvo->gpuLost) {
+        return FALSE;
+    }
+
     if (!AllocEvoSubDevs(pDevEvo)) {
         goto failed;
     }
