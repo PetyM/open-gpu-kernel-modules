@@ -5534,12 +5534,23 @@ done:
 int nvidia_dev_get(NvU32 gpu_id, nvidia_stack_t *sp, NvBool reset_aware)
 {
     nv_linux_state_t *nvl;
+    NvBool removing;
     int rc;
 
     /* Takes nvl->ldata_lock */
     nvl = find_gpu_id(gpu_id);
     if (!nvl)
         return -ENODEV;
+
+    /* nv_pci_remove_helper() stops the queue before it calls nvidia-modeset */
+    down(&nvl->open_q_lock);
+    removing = !nvl->is_accepting_opens;
+    up(&nvl->open_q_lock);
+    if (removing)
+    {
+        up(&nvl->ldata_lock);
+        return -ENODEV;
+    }
 
     rc = nv_open_device(NV_STATE_PTR(nvl), sp);
 
