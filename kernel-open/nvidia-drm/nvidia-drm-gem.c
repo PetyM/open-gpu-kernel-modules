@@ -47,6 +47,7 @@
 void nv_drm_gem_free(struct drm_gem_object *gem)
 {
     struct nv_drm_gem_object *nv_gem = to_nv_gem_object(gem);
+    struct nv_drm_device *nv_dev = nv_gem->nv_dev;
 
     /* Cleanup core gem object */
     drm_gem_object_release(&nv_gem->base);
@@ -55,7 +56,9 @@ void nv_drm_gem_free(struct drm_gem_object *gem)
     nv_dma_resv_fini(&nv_gem->resv);
 #endif
 
+    down_read(&nv_dev->pDevice_rwsem);
     nv_gem->ops->free(nv_gem);
+    up_read(&nv_dev->pDevice_rwsem);
 }
 
 #if !defined(NV_DRM_DRIVER_HAS_GEM_PRIME_CALLBACKS) && \

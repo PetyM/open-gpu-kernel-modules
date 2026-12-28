@@ -87,6 +87,7 @@ void nvKmsModuleUnload(void);
 
 void nvKmsSuspend(NvU32 gpuId);
 void nvKmsGpuRemoved(NvU32 gpuId);
+void nvKmsRevokeRemovedGpu(NvU32 gpuId);
 void nvKmsResume(NvU32 gpuId);
 
 void nvKmsGetProcFiles(const nvkms_procfs_file_t **ppProcFiles);

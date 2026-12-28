@@ -1092,8 +1092,10 @@ static void nv_drm_dev_unload(struct drm_device *dev)
 
     /* Unset NvKmsKapiDevice */
 
+    down_write(&nv_dev->pDevice_rwsem);
     pDevice = nv_dev->pDevice;
     nv_dev->pDevice = NULL;
+    up_write(&nv_dev->pDevice_rwsem);
 
     mutex_unlock(&nv_dev->lock);
 
@@ -1189,6 +1191,11 @@ static
 void nv_drm_master_drop(struct drm_device *dev, struct drm_file *file_priv)
 {
     struct nv_drm_device *nv_dev = to_nv_device(dev);
+
+    /* The GPU was removed, so there is no modeset state left to give up */
+    if (nv_dev->pDevice == NULL) {
+        return;
+    }
 
     nv_drm_revoke_modeset_permission(dev, file_priv, 0);
     nv_drm_revoke_sub_ownership(dev);
@@ -2049,6 +2056,12 @@ static const struct drm_ioctl_desc nv_drm_ioctls[] = {
                       DRM_UNLOCKED|DRM_MASTER),
 };
 
+/* Called once the last file and GEM object that use the device are gone */
+static void nv_drm_dev_release(struct drm_device *dev)
+{
+    nv_drm_free(to_nv_device(dev));
+}
+
 static struct drm_driver nv_drm_driver = {
 
     .driver_features        =
@@ -2124,6 +2137,7 @@ static struct drm_driver nv_drm_driver = {
 
     .postclose              = nv_drm_postclose,
     .open                   = nv_drm_open,
+    .release                = nv_drm_dev_release,
 
     .fops                   = &nv_drm_fops,
 
@@ -2200,6 +2214,7 @@ void nv_drm_register_drm_device(const struct NvKmsKapiGpuInfo *gpu_info)
     nv_dev->gpu_mig_device = gpu_info->migDevice;
 
     mutex_init(&nv_dev->lock);
+    init_rwsem(&nv_dev->pDevice_rwsem);
 
     /* Allocate DRM device */
 
@@ -2312,7 +2327,9 @@ failed_drm_register:
 
 failed_drm_load:
 
+    /* nv_drm_dev_release() frees nv_dev */
     drm_dev_put(dev);
+    return;
 
 failed_drm_alloc:
 
@@ -2388,7 +2405,6 @@ static void nv_drm_dev_destroy(struct nv_drm_device *nv_dev)
 
     nv_drm_dev_unload(dev);
     drm_dev_put(dev);
-    nv_drm_free(nv_dev);
 }
 
 /*

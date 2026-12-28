@@ -5534,12 +5534,23 @@ done:
 int nvidia_dev_get(NvU32 gpu_id, nvidia_stack_t *sp, NvBool reset_aware)
 {
     nv_linux_state_t *nvl;
+    NvBool removing;
     int rc;
 
     /* Takes nvl->ldata_lock */
     nvl = find_gpu_id(gpu_id);
     if (!nvl)
         return -ENODEV;
+
+    /* nv_pci_remove_helper() stops the queue before it calls nvidia-modeset */
+    down(&nvl->open_q_lock);
+    removing = !nvl->is_accepting_opens;
+    up(&nvl->open_q_lock);
+    if (removing)
+    {
+        up(&nvl->ldata_lock);
+        return -ENODEV;
+    }
 
     rc = nv_open_device(NV_STATE_PTR(nvl), sp);
 
@@ -5570,7 +5581,11 @@ void nvidia_dev_put(NvU32 gpu_id, nvidia_stack_t *sp, NvBool reset_aware)
 
     if (!reset_aware)
     {
-        WARN_ON(rm_set_external_kernel_client_count(sp, NV_STATE_PTR(nvl), NV_FALSE) != NV_OK);
+        NV_STATUS status =
+            rm_set_external_kernel_client_count(sp, NV_STATE_PTR(nvl), NV_FALSE);
+
+        /* RM can't lock a lost GPU to update the count, and nothing reads it */
+        WARN_ON((status != NV_OK) && (status != NV_ERR_INVALID_DEVICE));
     }
 
     up(&nvl->ldata_lock);
